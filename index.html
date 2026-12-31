@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>webban</title>
+<link rel="icon" type="image/png" href="logo-180.png">
+<link rel="apple-touch-icon" href="logo-180.png">
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-title" content="webban">
+<meta name="theme-color" content="#1d4fd8">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#f3f4f6;font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
+#cho{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#fff;color:#374151;text-align:center;padding:20px}
+#cho img{width:88px;height:88px;border-radius:20px}
+#cho a{color:#1d4fd8}
+#hoi{position:fixed;inset:0;background:rgba(17,24,39,.5);display:flex;align-items:center;justify-content:center;padding:20px}#hoi[hidden]{display:none}#hoi>div{background:#fff;color:#111827;border-radius:20px;padding:22px;max-width:340px;width:100%;box-sizing:border-box;text-align:center}#hoi b{font-size:18px}#hoi p{margin:8px 0 18px;color:#4b5563;line-height:1.45}#hoi button{width:100%;min-height:48px;border:0;border-radius:12px;font:600 16px inherit;font-family:inherit;font-size:16px;font-weight:600;background:#1d4fd8;color:#fff}#hoi button.nhat{background:none;color:#4b5563;margin-top:6px}
+</style>
+</head>
+<body>
+<iframe id="web" title="webban" allow="camera; microphone; geolocation; clipboard-read; clipboard-write; fullscreen"></iframe>
+<div id="cho"><img src="logo-180.png" alt="Logo"><b>webban</b><span id="chu">Đang mở...</span></div>
+<div id="hoi" hidden><div><b>Nhận thông báo trên máy này?</b><p>Có việc mới sẽ báo ra màn hình, cả khi đang khóa máy.</p><button id="hoiBat" type="button">Bật thông báo</button><button id="hoiThoi" type="button" class="nhat">Để sau</button></div></div>
+<script>
+// Đổi web thì chỉ sửa đúng dòng này
+const LINK = 'https://script.google.com/macros/s/AKfycbzb7PYnEFgEVEP7E1-tUM6f3eiHBf7u2GUtLBs_-Ji30vKyIkxh5hmFkaYScFVW03w-/exec';
+const cho = document.getElementById('cho'), web = document.getElementById('web');
+const cham = setTimeout(() => { document.getElementById('chu').innerHTML = 'Mạng đang chậm. <a href="' + LINK + '">Mở thẳng link cũ</a>'; }, 20000);
+web.onload = () => { clearTimeout(cham); setTimeout(() => { cho.style.display = 'none'; }, 2500); }; // chờ thêm chút cho web hiện ra
+web.src = LINK;
+// ===== Bật thông báo: trang này xin quyền, web bên trong giữ danh sách máy =====
+(() => {
+  const TRONG = /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/, bang = document.getElementById('hoi'), coBao = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const iPhone = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const giai = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const dk = coBao ? navigator.serviceWorker.register('sw.js', { scope: './' }).then(r => r.active ? r : new Promise(ok => { const w = r.installing || r.waiting; if (!w) return ok(r); w.addEventListener('statechange', () => { if (w.state === 'activated') ok(r); }); })) : null;
+  if (dk) dk.catch(() => {});
+  const chu = s => ({ ep: s.endpoint, p: b64(s.getKey('p256dh')), a: b64(s.getKey('auth')) });
+  let dang = null;
+  const dong = loi => { bang.hidden = true; if (dang) dang.tra({ viec: 'thoi', loi: loi || '' }); dang = null; };
+  window.addEventListener('message', async e => {
+    const d = e.data;
+    if (!d || d.tnBao !== 1 || !TRONG.test(e.origin)) return;
+    const tra = o => e.source.postMessage(Object.assign({ tnBao: 2 }, o), e.origin);
+    if (d.viec === 'hoi') {
+      if (!coBao) return tra({ viec: 'co', bat: false, quyen: 'default' });
+      let s = null; try { s = await (await dk).pushManager.getSubscription(); } catch (x) {}
+      tra({ viec: 'co', bat: Boolean(s) && Notification.permission === 'granted', ep: s ? s.endpoint : '', quyen: Notification.permission });
+    }
+    if (d.viec === 'tat' && coBao) { try { const s = await (await dk).pushManager.getSubscription(); if (s) await s.unsubscribe(); } catch (x) {} }
+    if (d.viec === 'mo') {
+      if (!coBao) return tra({ viec: 'thoi', loi: iPhone ? 'iPhone phải mở từ icon trên màn hình chính: bấm Chia sẻ, chọn Thêm vào MH chính, rồi mở bằng icon đó.' : 'Trình duyệt này chưa hỗ trợ thông báo.' });
+      dang = { tra, khoa: String(d.khoa || '') }; bang.hidden = false;
+    }
+  });
+  document.getElementById('hoiThoi').onclick = () => dong('');
+  document.getElementById('hoiBat').onclick = async () => {
+    const v = dang; if (!v) return dong('');
+    try {
+      const q = await Notification.requestPermission(); // phải gọi ngay khi bấm
+      if (q !== 'granted') return dong('Máy chưa cho phép thông báo.');
+      bang.hidden = true;
+      const r = await dk, cu = await r.pushManager.getSubscription();
+      if (cu) await cu.unsubscribe();
+      const s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: giai(v.khoa) });
+      v.tra({ viec: 'sub', sub: chu(s) }); dang = null;
+    } catch (x) { dong('Không bật được thông báo: ' + (x.message || x)); }
+  };
+})();
+</script>
+</body>
+</html>
